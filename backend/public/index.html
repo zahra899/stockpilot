@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StockPilot</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f8;color:#1c2733}
+header{background:#14324a;color:#fff;padding:12px 20px}
+nav button{margin:4px 4px 0 0}
+main{padding:20px;max-width:1100px;margin:auto}
+section{background:#fff;border-radius:8px;padding:16px;margin-bottom:16px;overflow-x:auto}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px;border-bottom:1px solid #ddd}
+input,select,button{padding:8px;margin:4px;border:1px solid #bbc;border-radius:5px}
+button{cursor:pointer;background:#1769aa;color:#fff;border:0}
+.flag{background:#fde8c8;border-radius:4px;padding:2px 6px;margin-right:4px;font-size:12px}
+.cards{display:flex;gap:12px;flex-wrap:wrap}.cards section{flex:1;min-width:130px}
+pre{white-space:pre-wrap;font-family:inherit}
+</style></head><body>
+<header><b>StockPilot</b><nav id="nav"></nav></header><main id="main"></main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "-").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+async function api(url, body) {
+  const r = await fetch("/api/" + url, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+}
+const table = (heads, rows) => `<section><table><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr>${
+  rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("") || "<tr><td>No records</td></tr>"}</table></section>`;
+const form = (url, title, fields) => `<section><h3>${title}</h3><form data-url="${url}">${fields.map(([name, label, type, list]) =>
+  list ? `<select name="${name}" required><option value="">${label}</option>${list.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select>`
+       : `<label>${label} <input name="${name}" type="${type || "text"}" ${type === "number" ? 'step="any" min="0"' : ""}></label>`).join("")}<button>Save</button></form></section>`;
+const flags = (list) => list.map((f) => `<span class="flag">${f}</span>`).join("");
+
+const pages = {
+  async Dashboard() {
+    const d = await api("dashboard");
+    const count = (f) => d.items.filter((i) => i.flags.includes(f)).length;
+    const cards = [["Products", d.items.length], ["Low stock", count("LOW STOCK")], ["Out of stock", count("OUT OF STOCK")],
+      ["Expired", count("EXPIRED")], ["Expiring soon", count("EXPIRING SOON")], ["Slow moving", count("SLOW MOVING")],
+      ["Pending orders", d.pending.length], ["Late orders", d.pending.filter((o) => o.late).length]];
+    return `<div class="cards">${cards.map(([k, v]) => `<section>${k}<h2>${v}</h2></section>`).join("")}</div><h3>Needs attention</h3>` +
+      table(["Product", "Qty", "Reorder level", "Expiry", "Alerts"], d.items.filter((i) => i.flags.length)
+        .map((i) => [esc(i.name), i.quantity, i.reorderLevel, esc(i.expiry), flags(i.flags)])) +
+      "<h3>Pending orders</h3>" + table(["Product", "Supplier", "Qty", "Expected", ""], d.pending
+        .map((o) => [esc(o.product), esc(o.supplier), o.quantity, o.expected, o.late ? flags(["LATE"]) : ""]));
+  },
+  async Products() {
+    const [p, c, s] = await Promise.all(["products", "categories", "suppliers"].map((u) => api(u)));
+    return form("categories", "Add category", [["name", "Name"]]) +
+      form("products", "Add product", [["code", "Code"], ["name", "Name"], ["price", "Price", "number"], ["quantity", "Quantity", "number"],
+        ["reorderLevel", "Reorder level", "number"], ["expiryDate", "Expiry (optional)", "date"], ["categoryId", "Category", "", c], ["supplierId", "Supplier", "", s]]) +
+      table(["Code", "Name", "Category", "Price (Rs)", "Qty", "Added", "Expiry", "Suppliers"], p.map((x) => [esc(x.code), esc(x.name), esc(x.category.name),
+        x.price, x.quantity, x.dateAdded.slice(0, 10), esc(x.expiryDate?.slice(0, 10)), x.suppliers.map((y) => esc(y.name)).join(", ")]));
+  },
+  async Suppliers() {
+    const [s, p] = await Promise.all([api("suppliers"), api("products")]);
+    return form("suppliers", "Add supplier", [["name", "Name"], ["phone", "Phone"], ["email", "Email", "email"]]) +
+      form("links", "Link product to supplier", [["productId", "Product", "", p], ["supplierId", "Supplier", "", s]]) +
+      table(["Name", "Phone", "Email", "Products"], s.map((x) => [esc(x.name), esc(x.phone), esc(x.email), x.products.map((y) => esc(y.name)).join(", ")]));
+  },
+  async Sales() {
+    const [sales, p] = await Promise.all([api("sales"), api("products")]);
+    return form("sales", "Record sale", [["productId", "Product", "", p], ["quantity", "Quantity", "number"], ["date", "Date (optional)", "date"]]) +
+      table(["Date", "Product", "Qty"], sales.map((x) => [x.date.slice(0, 10), esc(x.product.name), x.quantity]));
+  },
+  async Orders() {
+    const [o, p, s] = await Promise.all(["orders", "products", "suppliers"].map((u) => api(u)));
+    return form("orders", "New purchase order", [["supplierId", "Supplier", "", s], ["productId", "Product", "", p], ["quantity", "Quantity", "number"], ["expectedDate", "Expected date", "date"]]) +
+      table(["Product", "Supplier", "Qty", "Expected", "Status", ""], o.map((x) => [esc(x.product.name), esc(x.supplier.name), x.quantity,
+        x.expectedDate.slice(0, 10), x.status, x.status === "PENDING" ? `<button data-receive="${x.id}">Mark received</button>` : ""]));
+  },
+  async AI() {
+    return `<section><h3>AI assistant (suggestions, confirm before acting)</h3>
+      <button data-q="Give a daily summary of what needs attention.">Daily summary</button>
+      <button data-q="Which products should I reorder, how much, and in what priority?">Reorder analysis</button>
+      <form id="ask"><input name="question" placeholder="Ask a question" size="50" required><button>Ask</button></form>
+      <pre id="answer"></pre></section>`;
+  },
+};
+let current = "Dashboard";
+async function show(name) {
+  current = name;
+  try { $("#main").innerHTML = await pages[name](); }
+  catch (e) { $("#main").textContent = "Error: " + e.message; }
+}
+async function ask(question) {
+  const out = $("#answer");
+  out.textContent = "Loading...";
+  try { out.textContent = (await api("ai", { question })).answer; }
+  catch (e) { out.textContent = e.message; }
+}
+$("#nav").innerHTML = Object.keys(pages).map((n) => `<button data-page="${n}">${n}</button>`).join("");
+document.addEventListener("click", async (e) => {
+  const { page, receive, q } = e.target.dataset;
+  if (page) show(page);
+  if (q) ask(q);
+  if (receive) {
+    e.target.disabled = true;
+    try { await api(`orders/${receive}/receive`, {}); } catch (err) { alert(err.message); }
+    show(current);
+  }
+});
+document.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const data = Object.fromEntries(new FormData(e.target));
+  if (e.target.id === "ask") return ask(data.question);
+  try { await api(e.target.dataset.url, data); show(current); }
+  catch (err) { alert(err.message); }
+});
+show(current);
+</script></body></html>
