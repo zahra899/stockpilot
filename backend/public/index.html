@@ -14,7 +14,7 @@ button{cursor:pointer;background:#1769aa;color:#fff;border:0}
 .cards{display:flex;gap:12px;flex-wrap:wrap}.cards section{flex:1;min-width:130px}
 pre{white-space:pre-wrap;font-family:inherit}
 </style></head><body>
-<header><b>StockPilot</b><nav id="nav"></nav></header><main id="main"></main>
+<header><b>StockPilot</b> <a href="/logout" style="color:#fff;float:right">Logout</a><nav id="nav"></nav></header><main id="main"></main>
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "-").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

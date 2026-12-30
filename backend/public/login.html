@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StockPilot - Sign in</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#14324a;display:grid;place-items:center;min-height:100vh;margin:0}
+form{background:#fff;padding:28px;border-radius:10px;width:280px}
+input,button{width:100%;box-sizing:border-box;padding:10px;margin-top:10px;border:1px solid #bbc;border-radius:5px}
+button{background:#1769aa;color:#fff;border:0;cursor:pointer}
+p{color:#b00020}
+</style></head><body>
+<form method="post" action="/login">
+  <h2>StockPilot Sign in</h2>
+  <input name="username" placeholder="Username" autocomplete="username" required>
+  <input name="password" type="password" placeholder="Password" autocomplete="current-password" required>
+  <button>Sign in</button>
+  <p id="error" hidden>Username ya password ghalat hai</p>
+</form>
+<script>if (location.search.includes("error")) document.getElementById("error").hidden = false;</script>
+</body></html>

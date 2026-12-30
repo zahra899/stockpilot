@@ -1,11 +1,44 @@
 require("dotenv").config();
 const path = require("path");
+const crypto = require("crypto");
 const express = require("express");
 const { PrismaClient } = require("@prisma/client");
 
 const app = express();
 const prisma = new PrismaClient();
 app.use(express.json());
+
+// ---------- login (poori app + API protected) ----------
+const { ADMIN_USER, ADMIN_PASSWORD } = process.env;
+if (!ADMIN_USER || !ADMIN_PASSWORD) {
+  console.error("ADMIN_USER aur ADMIN_PASSWORD set karein (.env ya hosting settings)");
+  process.exit(1);
+}
+const hash = (s) => crypto.createHash("sha256").update(String(s)).digest();
+const same = (a, b) => crypto.timingSafeEqual(hash(a), hash(b));
+const sign = (exp) => crypto.createHmac("sha256", ADMIN_PASSWORD).update(`${ADMIN_USER}.${exp}`).digest("hex");
+const loggedIn = (req) => {
+  const [exp, sig] = (/(?:^|; )session=([^;]+)/.exec(req.headers.cookie || "")?.[1] || "").split(".");
+  return Boolean(sig) && Number(exp) > Date.now() && same(sig, sign(exp));
+};
+
+app.get("/login", (req, res) => res.sendFile(path.join(__dirname, "../public/login.html")));
+app.post("/login", express.urlencoded({ extended: false }), (req, res) => {
+  const ok = same(`${req.body.username}:${req.body.password}`, `${ADMIN_USER}:${ADMIN_PASSWORD}`);
+  if (!ok) return res.redirect("/login?error=1");
+  const exp = Date.now() + 8 * 3600000; // 8 ghante
+  const secure = req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "";
+  res.set("Set-Cookie", `session=${exp}.${sign(exp)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${secure}`);
+  res.redirect("/");
+});
+app.get("/logout", (req, res) => {
+  res.set("Set-Cookie", "session=; Path=/; Max-Age=0").redirect("/login");
+});
+app.use((req, res, next) => {
+  if (loggedIn(req)) return next();
+  if (req.path.startsWith("/api/")) return res.status(401).json({ error: "Login required" });
+  res.redirect("/login");
+});
 app.use(express.static(path.join(__dirname, "../public")));
 
 // ---------- helpers ----------
@@ -166,7 +199,7 @@ app.post("/api/ai", wrap(async (req, res) => {
         model: process.env.GROQ_MODEL || "openai/gpt-oss-120b",
         temperature: 0.2,
         messages: [
-          { role: "system", content: "You are a shop inventory assistant. Use only the JSON data. Never invent numbers. If data is missing, say so. Consider pending orders before suggesting reorders. Reply in plain text with two parts: FACTS and SUGGESTIONS (with priority and short reason)." },
+          { role: "system", content: "You are a shop inventory assistant. Use only the JSON data. Never invent numbers. If data is missing, say so. Consider pending orders before suggesting reorders. A product has a pending order only if its name appears in the pending list; never mention a pending or late order for any other product. Do not use markdown symbols. Reply in plain text with two parts: FACTS and SUGGESTIONS (with priority and short reason)." },
           { role: "user", content: `DATA: ${JSON.stringify(data)}\n\nQUESTION: ${question}` },
         ],
       }),
@@ -178,7 +211,7 @@ app.post("/api/ai", wrap(async (req, res) => {
     console.error(err.message);
     throw fail("AI abhi available nahi. Dashboard kaam karta rahega.", 502);
   }
-  res.json({ answer: reply });
+  res.json({ answer: reply.replace(/\*\*/g, "") });
 }));
 
 app.use((err, req, res, next) => {
@@ -188,4 +221,4 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`StockPilot: http://localhost:${PORT}`));
+app.listen(PORT, () => console.log(`StockPilot (login ON): http://localhost:${PORT}`));
